@@ -12,6 +12,7 @@ An AI-powered lead intake, classification, and response system built with n8n, G
 - **AI classification** — Groq classifies intent, urgency, and a 0–100 lead score
 - **Audit trail** — every AI decision logged with the raw prompt and response
 - **Grounded responses** — AI replies using only the clinic's service information
+- **Lead Radar** — finds, vets and scores freelance/remote job leads from 11 sources every 4 hours (see below)
 
 ## Architecture
 
@@ -27,6 +28,37 @@ Workflow 4: AI Classification & Lead Scoring (Groq)
 Workflow 5: Response Generation (Groq)
     Generate grounded reply → Extract response
 ```
+
+## Lead Radar (Workflow 7)
+
+Finds work leads automatically instead of browsing job boards by hand.
+
+```
+Every 4 hours (cron)
+    ↓
+Fetch 11 sources in parallel
+    Freelancer · RemoteOK · Jobicy · Himalayas · Working Nomads · Arbeitnow
+    Hacker News · We Work Remotely · Reddit r/forhire · Remotive (3×/day only, to respect its rate limit)
+    ↓
+Normalize & Filter
+    Weighted skill keywords · red-flag blocklist (unpaid, commission-only, pay-to-apply, "contact on Telegram")
+    Freelancer.com: verified payment, client rating ≥ 4.0, ≤ 30 existing bids, minimum budget
+    ↓
+Save to Postgres — UNIQUE(source, external_id), so a post is never saved or scored twice
+    ↓
+Score with Groq — fit (0–100), client trust (high / medium / low), reason, suggested pitch
+    ↓
+Hot leads (score ≥ 80, trust not low) → Discord alert
+```
+
+**Design choices**
+
+- **Trust before fit.** Low-trust posts are capped at 39/100, so an unverifiable or suspicious client can never trigger an alert, however well it matches. Unverified clients are capped at medium trust.
+- **No invented claims.** The suggested pitch may only cite real portfolio projects. The model is told never to invent projects or client names.
+- **Fails safe.** If the model's JSON can't be parsed, the lead is saved with score 0 and the reason, never silently dropped or falsely promoted.
+- **Cheap to run.** Duplicates are filtered by the database before any LLM call, so each post is scored once.
+
+Workflow: [`workflows/workflow-7-lead-radar.json`](./workflows/workflow-7-lead-radar.json) · Table: [`database/radar_leads.sql`](./database/radar_leads.sql)
 
 ## Screenshots
 
@@ -63,6 +95,7 @@ Workflow 5: Response Generation (Groq)
 - `leads` — one row per contact (intent, urgency, lead_score, status)
 - `conversations` — every message, linked to its lead
 - `ai_decisions` — audit log of every classification
+- `radar_leads` — Lead Radar posts with score, fit, trust, reason and suggested pitch
 
 Full schema: [`database/schema.sql`](./database/schema.sql)
 
@@ -72,6 +105,7 @@ Full schema: [`database/schema.sql`](./database/schema.sql)
 - ✅ Workflow 1: WhatsApp intake + deduplication + logging
 - ✅ Workflow 4: AI classification + audit trail
 - ✅ Workflow 5: Grounded response generation
+- ✅ Workflow 7: Lead Radar (scheduled every 4 hours, self-hosted n8n)
 
 **Roadmap:**
 - ⏳ Risk-based routing (high lead score → human approval)
@@ -90,4 +124,4 @@ Clinics, real estate agencies, service businesses, and any SMB receiving custome
 **Adnan** — AI Automation & Full-Stack Developer, Lahore
 - GitHub: [Dar066](https://github.com/Dar066)
 - Email: dar9435@gmail.com
-- LinkedIn: YOUR_LINKEDIN_URL_HERE
+- LinkedIn: [Muhammad Adnan Dar](https://www.linkedin.com/in/muhammad-adnan-dar-51951a141/)
